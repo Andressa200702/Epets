@@ -1,0 +1,125 @@
+### Testes da API E'PETS (IntelliJ HTTP Client ou extensão REST Client do VS Code)
+### Antes: rode o epets_banco.sql no MySQL e suba a API (o .env precisa estar na raiz do projeto).
+### Troque a senha do admin abaixo pela ADMIN_SENHA do seu .env.
+
+### 1) Catálogo público -> 200 (sem "cost")
+GET http://localhost:8080/api/produtos
+
+### 2) Catálogo com filtros (mesmos nomes do Angular)
+GET http://localhost:8080/api/produtos?pet=Gatos&cat=Sachês&ordem=menor-preco
+
+### 3) Cadastro de cliente -> 201 com { token, user: { role: "cliente" } }
+POST http://localhost:8080/api/auth/cadastro
+Content-Type: application/json
+
+{ "name": "Maria Teste", "email": "maria@teste.com", "password": "senha123" }
+
+> {% client.global.set("tokenCliente", response.body.token); %}
+
+### 4) Mesmo e-mail de novo -> 409 "Já existe uma conta com esse e-mail."
+POST http://localhost:8080/api/auth/cadastro
+Content-Type: application/json
+
+{ "name": "Maria Teste", "email": "maria@teste.com", "password": "senha123" }
+
+### 5) Finalizar compra logada (formato do checkout do Angular) -> 201 com id "EPT-2026-XXXXXX"
+POST http://localhost:8080/api/pedidos
+Content-Type: application/json
+Authorization: Bearer {{tokenCliente}}
+
+{
+  "customer": { "nome": "Maria Teste", "cpf": "52998224725", "email": "maria@teste.com", "telefone": "(11) 98888-7777" },
+  "entrega": "entrega",
+  "endereco": { "cep": "01310-100", "rua": "Av. Paulista", "numero": "1000", "bairro": "Bela Vista", "cidade": "São Paulo" },
+  "pagamento": "cartao",
+  "parcelas": 2,
+  "cartaoFinal": "1111",
+  "cupom": "BEMVINDO10",
+  "items": [ { "productId": "golden-adultos", "qty": 1 }, { "productId": "sache-atum", "qty": 3 } ]
+}
+
+> {% client.global.set("pedido", response.body.id); %}
+
+### 6) Tela "Pedido confirmado" (público) -> 200
+GET http://localhost:8080/api/pedidos/{{pedido}}
+
+### 7) Meus pedidos (cliente) -> 200
+GET http://localhost:8080/api/pedidos/meus
+Authorization: Bearer {{tokenCliente}}
+
+### 8) Alterar senha (cliente) -> 204
+PUT http://localhost:8080/api/auth/senha
+Content-Type: application/json
+Authorization: Bearer {{tokenCliente}}
+
+{ "atual": "senha123", "nova": "senha456" }
+
+### 9) CPF inválido -> 400 com "customer.cpf: CPF inválido."
+POST http://localhost:8080/api/pedidos
+Content-Type: application/json
+
+{
+  "customer": { "nome": "Teste", "cpf": "11111111111", "email": "t@t.com", "telefone": "(11) 98888-7777" },
+  "entrega": "retirada", "pagamento": "pix",
+  "items": [ { "productId": "golden-adultos", "qty": 1 } ]
+}
+
+### 10) Login do admin -> 200 com { token, user: { role: "admin" } }
+POST http://localhost:8080/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@epets.com.br", "senha": "COLOQUE_A_ADMIN_SENHA_AQUI" }
+
+> {% client.global.set("token", response.body.token); %}
+
+### 11) Senha errada -> 401 "E-mail ou senha incorretos."
+POST http://localhost:8080/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@epets.com.br", "senha": "senha-errada" }
+
+### 12) Lista de pedidos SEM token -> 401
+GET http://localhost:8080/api/pedidos
+
+### 13) Lista de pedidos com token de CLIENTE -> 403
+GET http://localhost:8080/api/pedidos
+Authorization: Bearer {{tokenCliente}}
+
+### 14) Lista de pedidos com token de ADMIN -> 200
+GET http://localhost:8080/api/pedidos
+Authorization: Bearer {{token}}
+
+### 15) Avançar status do pedido (admin) -> 200
+PATCH http://localhost:8080/api/pedidos/{{pedido}}/status
+Authorization: Bearer {{token}}
+
+### 16) Produtos do painel, com custo (admin) -> 200
+GET http://localhost:8080/api/admin/produtos
+Authorization: Bearer {{token}}
+
+### 17) Novo produto (admin) -> 201, id gerado pelo nome
+POST http://localhost:8080/api/admin/produtos
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{ "name": "Ração Teste Filhotes", "brand": "Golden", "pet": "Cães", "category": "Rações e alimentos", "fase": "Filhotes",
+  "detail": "Frango • 1 kg", "description": "Produto de teste.", "price": 39.9, "cost": 25, "stock": 10, "minStock": 6,
+  "image": "img/sem-foto.jpg", "featured": false }
+
+### 18) Entrada de estoque (admin) -> 201
+POST http://localhost:8080/api/admin/movimentacoes
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{ "productId": "golden-adultos", "type": "Entrada", "quantity": 10, "reason": "Reposição do fornecedor" }
+
+### 19) Saída maior que o estoque -> 422 "Estoque insuficiente..."
+POST http://localhost:8080/api/admin/movimentacoes
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{ "productId": "caminha-europa-gg", "type": "Saída", "quantity": 5, "reason": "Teste" }
+
+### 20) Histórico de movimentações (admin) -> 200
+GET http://localhost:8080/api/admin/movimentacoes
+Authorization: Bearer {{token}}
